@@ -320,8 +320,10 @@ public:
     CHECK(row_ptr != nullptr)
         << "key with version: " << version << " does not exist.";
     auto &row = *row_ptr;
-    std::get<0>(row).store(0);
+    // Write the value before marking the version ready: Bohm's readers spin
+    // on the metadata and copy the value as soon as it is 0.
     std::get<1>(row) = v;
+    std::get<0>(row).store(0);
   }
 
   void garbage_collect(const void *key) override {
