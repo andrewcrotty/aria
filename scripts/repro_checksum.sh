@@ -14,7 +14,7 @@
 # kept like the logs: reference.rows and the outliers' run<R>_<build>.rows, to
 # diff row by row.
 #
-# Usage: scripts/repro_checksum.sh [-b ycsb|tpcc] [-t THREADS] [-B BATCH_SIZE] [-w WORK]
+# Usage: scripts/repro_checksum.sh [-b ycsb|tpcc|smallbank] [-t THREADS] [-B BATCH_SIZE] [-w WORK]
 #                                  [-n RUNS] [-R] [-d TABLE] [-s SEED] [-o OUTDIR]
 # WORK is a batch count (-R: retry mode, a commit target). Default: TPC-C, 4
 # workers, batch 5, 200000 batches (a manchego mismatch), 100 runs per build.

@@ -261,4 +261,64 @@ public:
   const tpcc::PaymentQuery query;
 };
 
+class PwvSmallBankTransaction : public PwvTransaction {
+public:
+  using Type = smallbank::SmallBankTransactionType;
+
+  // Draws the type, then the query, as smallbank::Workload does.
+  PwvSmallBankTransaction(smallbank::Database &db,
+                          const smallbank::Context &context,
+                          smallbank::Random &random,
+                          smallbank::Storage &storage,
+                          std::size_t partition_id)
+      : PwvTransaction(partition_id), db(db), context(context), random(random),
+        storage(storage),
+        type(smallbank::next_transaction_type(context, random)),
+        query(smallbank::makeSmallBankQuery()(context, partition_id, random,
+                                              customers())) {}
+
+  ~PwvSmallBankTransaction() override = default;
+
+  void build_pieces() override {
+    transfer = 0;
+    // piece 1 waits for piece 0
+    commit_rvp.store(1);
+    for (auto i = 0u; i < customers(); i++) {
+      auto p = std::make_unique<PwvSmallBankStatement>(
+          db, context, storage, type, query, i, transfer, commit_rvp);
+      p->prepare_read_and_write_set();
+      pieces.push_back(std::move(p));
+    }
+  }
+
+  bool commit(std::size_t core_id) override {
+    if (pieces[0]->piece_partition_id() % context.worker_num == core_id) {
+      pieces[0]->execute();
+    }
+    if (pieces.size() > 1 &&
+        pieces[1]->piece_partition_id() % context.worker_num == core_id) {
+      while (commit_rvp.load() != 0) {
+        std::this_thread::yield();
+      }
+      pieces[1]->execute();
+    }
+    return true;
+  }
+
+private:
+  std::size_t customers() const {
+    return type == Type::AMALGAMATE || type == Type::SEND_PAYMENT ? 2 : 1;
+  }
+
+public:
+  smallbank::Database &db;
+  const smallbank::Context &context;
+  smallbank::Random &random;
+  smallbank::Storage &storage;
+  const Type type;
+  const smallbank::SmallBankQuery query;
+  int64_t transfer;
+  std::atomic<int> commit_rvp;
+};
+
 } // namespace aria

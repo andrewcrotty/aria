@@ -15,10 +15,16 @@
 #   RUN_TIMEOUT   seconds before one benchmark run is killed (default 600)
 #   RETRY         1: retry mode (see run_aria; the scripts' -R sets it)
 #   ARIA_EXTRA    extra benchmark flags for every run (word-split)
+#   BENCHES       benchmarks that check_barrier_determinism.sh and
+#                 compare_barrier_speed.sh run (default "ycsb tpcc"; add
+#                 smallbank for SmallBank)
 #   YCSB_KEYS     YCSB keys per partition (default 200000)
 #   ZIPF          YCSB skew factor; set (even to 0) to draw keys from the global
 #                 key space like the paper's skew figure (--global_key_space).
 #                 Unset: aria's default per-partition uniform keys.
+#   SMALLBANK_ACCOUNTS  SmallBank customers per partition (default 100000)
+#   SMALLBANK_HOT SmallBank hotspot: customers per partition that get 90% of
+#                 the accesses (--hot_accounts; default 0, uniform)
 #   TIMED         seconds: run each benchmark for a fixed time instead of a fixed
 #                 amount of work (no --batches / --commits; WORK is ignored),
 #                 averaging the seconds after WARMUP and before COOLDOWN
@@ -34,8 +40,11 @@
 BUILD_PREFIX=${BUILD_PREFIX:-build-det}
 RUN_TIMEOUT=${RUN_TIMEOUT:-600}
 RETRY=${RETRY:-0}
+BENCHES=${BENCHES:-ycsb tpcc}
 YCSB_KEYS=${YCSB_KEYS:-200000}
 ZIPF=${ZIPF:-}
+SMALLBANK_ACCOUNTS=${SMALLBANK_ACCOUNTS:-100000}
+SMALLBANK_HOT=${SMALLBANK_HOT:-0}
 TIMED=${TIMED:-0}
 WARMUP=${WARMUP:-3}
 COOLDOWN=${COOLDOWN:-1}
@@ -81,7 +90,7 @@ build_all() {
   for b in $BUILDS; do
     echo "== building $b (log: $1/build-$b.log)"
     if ! { cmake -S . -B "$BUILD_PREFIX-$b" -DCMAKE_BUILD_TYPE=Release ${CMAKE_FLAGS[$b]} &&
-           make -C "$BUILD_PREFIX-$b" -j"$(nproc)" bench_ycsb bench_tpcc; } > "$1/build-$b.log" 2>&1; then
+           make -C "$BUILD_PREFIX-$b" -j"$(nproc)" bench_ycsb bench_tpcc bench_smallbank; } > "$1/build-$b.log" 2>&1; then
       tail -20 "$1/build-$b.log"
       echo "FAIL: build $b"
       exit 1
@@ -90,7 +99,7 @@ build_all() {
 }
 
 # Default transactions per batch (aria's defaults).
-declare -A DEFAULT_BATCH_SIZE=([ycsb]=1000 [tpcc]=500)
+declare -A DEFAULT_BATCH_SIZE=([ycsb]=1000 [tpcc]=500 [smallbank]=1000)
 
 # run_aria BUILD BENCH THREADS SEED WORK LOG [BATCH_SIZE]: one deterministic run;
 # returns its exit status. One partition per worker. By default WORK is a batch
@@ -121,6 +130,8 @@ run_aria() {
     # (the default 200000 per partition) that some stay unwritten.
     args+=(--keys="$YCSB_KEYS")
     [[ -n $ZIPF ]] && args+=(--zipf="$ZIPF" --global_key_space=True)
+  elif [[ $bench == smallbank ]]; then
+    args+=(--accounts="$SMALLBANK_ACCOUNTS" --hot_accounts="$SMALLBANK_HOT")
   else
     args+=(--query=mixed)
   fi

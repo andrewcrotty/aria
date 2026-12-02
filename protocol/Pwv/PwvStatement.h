@@ -4,6 +4,10 @@
 
 #pragma once
 
+#include "benchmark/smallbank/Database.h"
+#include "benchmark/smallbank/Query.h"
+#include "benchmark/smallbank/Random.h"
+#include "benchmark/smallbank/Storage.h"
 #include "benchmark/tpcc/Database.h"
 #include "benchmark/tpcc/Query.h"
 #include "benchmark/tpcc/Random.h"
@@ -838,6 +842,166 @@ public:
   tpcc::Storage &storage;
   std::size_t partition_id;
   const tpcc::PaymentQuery &query;
+};
+
+// The rows of one customer (idx 0 or 1) of a SmallBank transaction: its own
+// piece, as they all live in the customer's partition. In Amalgamate and
+// SendPayment, piece 0 decides how much money moves to customer 1 (transfer)
+// and piece 1 waits for it.
+class PwvSmallBankStatement : public PwvStatement {
+public:
+  using Type = smallbank::SmallBankTransactionType;
+
+  PwvSmallBankStatement(smallbank::Database &db,
+                        const smallbank::Context &context,
+                        smallbank::Storage &storage, Type type,
+                        const smallbank::SmallBankQuery &query, int idx,
+                        int64_t &transfer, std::atomic<int> &commit_rvp)
+      : db(db), context(context), storage(storage), type(type), query(query),
+        idx(idx), transfer(transfer), commit_rvp(commit_rvp) {}
+
+  ~PwvSmallBankStatement() override = default;
+
+  void prepare_read_and_write_set() override {
+    auto partitionId = piece_partition_id();
+    auto custId = query.CUST_ID[idx];
+
+    storage.accounts_keys[idx] = smallbank::accounts::key(custId);
+    storage.savings_keys[idx] = smallbank::savings::key(custId);
+    storage.checking_keys[idx] = smallbank::checking::key(custId);
+
+    auto add = [&](uint32_t tableId, const void *key, void *value,
+                   bool write) {
+      PwvRWKey rwkey;
+      rwkey.set_table_id(tableId);
+      rwkey.set_partition_id(partitionId);
+      rwkey.set_key(key);
+      rwkey.set_value(value);
+      readSet.push_back(rwkey);
+      if (write) {
+        writeSet.push_back(rwkey);
+      }
+    };
+
+    add(smallbank::accounts::tableID, &storage.accounts_keys[idx],
+        &storage.accounts_values[idx], false);
+    if (reads_savings()) {
+      add(smallbank::savings::tableID, &storage.savings_keys[idx],
+          &storage.savings_values[idx], writes_savings());
+    }
+    if (reads_checking()) {
+      add(smallbank::checking::tableID, &storage.checking_keys[idx],
+          &storage.checking_values[idx], writes_checking());
+    }
+  }
+
+  std::size_t piece_partition_id() override {
+    return context.getPartitionID(query.CUST_ID[idx]);
+  }
+
+  void execute() override {
+    auto partitionId = piece_partition_id();
+    auto &savings = storage.savings_values[idx].S_BAL;
+    auto &checking = storage.checking_values[idx].C_BAL;
+
+    // read
+    read(smallbank::accounts::tableID, partitionId,
+         &storage.accounts_keys[idx], &storage.accounts_values[idx]);
+    if (reads_savings()) {
+      read(smallbank::savings::tableID, partitionId,
+           &storage.savings_keys[idx], &storage.savings_values[idx]);
+    }
+    if (reads_checking()) {
+      read(smallbank::checking::tableID, partitionId,
+           &storage.checking_keys[idx], &storage.checking_values[idx]);
+    }
+
+    // compute
+    switch (type) {
+    case Type::AMALGAMATE:
+      if (idx == 0) {
+        transfer = savings + checking;
+        savings = 0;
+        checking = 0;
+      } else {
+        checking += transfer;
+      }
+      break;
+    case Type::BALANCE:
+      break;
+    case Type::DEPOSIT_CHECKING:
+      checking += context.depositCheckingAmount;
+      break;
+    case Type::SEND_PAYMENT:
+      if (idx == 0) {
+        transfer =
+            checking >= context.sendPaymentAmount ? context.sendPaymentAmount
+                                                  : 0;
+        checking -= transfer;
+      } else {
+        checking += transfer;
+      }
+      break;
+    case Type::TRANSACT_SAVINGS:
+      savings += context.transactSavingsAmount;
+      break;
+    case Type::WRITE_CHECK: {
+      auto amount = context.writeCheckAmount;
+      checking -= savings + checking < amount ? amount + 100 : amount;
+      break;
+    }
+    default:
+      CHECK(false);
+    }
+
+    // write
+    if (writes_savings()) {
+      db.find_table(smallbank::savings::tableID, partitionId)
+          ->update(&storage.savings_keys[idx], &storage.savings_values[idx]);
+    }
+    if (writes_checking()) {
+      db.find_table(smallbank::checking::tableID, partitionId)
+          ->update(&storage.checking_keys[idx], &storage.checking_values[idx]);
+    }
+
+    if (idx == 0) {
+      commit_rvp.fetch_add(-1);
+    }
+  }
+
+private:
+  void read(std::size_t tableId, std::size_t partitionId, const void *key,
+            void *value) {
+    ITable *table = db.find_table(tableId, partitionId);
+    PwvHelper::read(table->search(key), value, table->value_size());
+  }
+
+  bool reads_savings() const {
+    return writes_savings() || type == Type::BALANCE ||
+           type == Type::WRITE_CHECK;
+  }
+
+  bool writes_savings() const {
+    return (type == Type::AMALGAMATE && idx == 0) ||
+           type == Type::TRANSACT_SAVINGS;
+  }
+
+  bool reads_checking() const { return type != Type::TRANSACT_SAVINGS; }
+
+  bool writes_checking() const {
+    return type == Type::AMALGAMATE || type == Type::DEPOSIT_CHECKING ||
+           type == Type::SEND_PAYMENT || type == Type::WRITE_CHECK;
+  }
+
+public:
+  smallbank::Database &db;
+  const smallbank::Context &context;
+  smallbank::Storage &storage;
+  Type type;
+  const smallbank::SmallBankQuery &query;
+  int idx;
+  int64_t &transfer;
+  std::atomic<int> &commit_rvp;
 };
 
 } // namespace aria

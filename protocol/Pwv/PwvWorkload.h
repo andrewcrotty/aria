@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "benchmark/smallbank/Context.h"
+#include "benchmark/smallbank/Database.h"
 #include "benchmark/tpcc/Context.h"
 #include "benchmark/tpcc/Database.h"
 #include "benchmark/ycsb/Context.h"
@@ -93,6 +95,28 @@ public:
     }
 
     return p;
+  }
+
+private:
+  DatabaseType &db;
+  RandomType &random;
+};
+
+template <> class PwvWorkload<smallbank::Database> {
+public:
+  using DatabaseType = smallbank::Database;
+  using StorageType = typename DatabaseType::StorageType;
+  using TransactionType = PwvTransaction;
+  using ContextType = typename DatabaseType::ContextType;
+  using RandomType = typename DatabaseType::RandomType;
+
+  PwvWorkload(DatabaseType &db, RandomType &random) : db(db), random(random) {}
+
+  std::unique_ptr<TransactionType> next_transaction(const ContextType &context,
+                                                    std::size_t partition_id,
+                                                    StorageType &storage) {
+    return std::make_unique<PwvSmallBankTransaction>(db, context, random,
+                                                     storage, partition_id);
   }
 
 private:

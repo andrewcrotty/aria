@@ -12,16 +12,18 @@
 # -B sweeps the batch size (transactions per batch, both benchmarks; default:
 # aria's 1000 for YCSB, 500 for TPC-C). Smaller batches leave less work between
 # barriers, so the barrier is a larger share of each batch. Every run attempts
-# the same number of transactions (-y / -c), i.e. batches = transactions / size;
+# the same number of transactions (-y / -c / -k for SmallBank, which runs when
+# BENCHES includes smallbank), i.e. batches = transactions / size;
 # conflict aborts are dropped (original Aria). With -R (retry mode) aborts are
-# retried and every run commits -y / -c transactions instead: it stops after the
+# retried and every run commits -y / -c / -k transactions instead: it stops after the
 # batch in which that many have committed. ms/batch divides by the logged batch
 # count either way.
 # -F gives the sizes as fractions of each benchmark's default instead (e.g.
 # 0.01 = 10 for YCSB, 5 for TPC-C), so both benchmarks sweep the same points.
 #
 # Usage: scripts/compare_barrier_speed.sh [-t "1 2 4 8"] [-B "10 100 1000" | -F "0.01 0.1 1"]
-#                                         [-r REPS] [-y YCSB_TXNS] [-c TPCC_TXNS] [-R] [-s SEED] [-o OUTDIR]
+#                                         [-r REPS] [-y YCSB_TXNS] [-c TPCC_TXNS] [-k SMALLBANK_TXNS]
+#                                         [-R] [-s SEED] [-o OUTDIR]
 # Run from the repo root (inside barrier_bench's dev shell for the dependencies).
 # Every run goes to OUTDIR/results.csv. Rerunning with the same OUTDIR resumes:
 # runs already in results.csv are skipped (so use the same -y/-c/-s), and the
@@ -35,10 +37,11 @@ FRACTIONS=""
 REPS=5
 YCSB_TXNS=3000000
 TPCC_TXNS=1000000
+SMALLBANK_TXNS=3000000
 SEED=42
 OUT=speed-runs
 
-while getopts "t:B:F:r:y:c:Rs:o:" opt; do
+while getopts "t:B:F:r:y:c:k:Rs:o:" opt; do
   case $opt in
     t) THREADS=$OPTARG ;;
     B) SIZES=$OPTARG ;;
@@ -46,10 +49,11 @@ while getopts "t:B:F:r:y:c:Rs:o:" opt; do
     r) REPS=$OPTARG ;;
     y) YCSB_TXNS=$OPTARG ;;
     c) TPCC_TXNS=$OPTARG ;;
+    k) SMALLBANK_TXNS=$OPTARG ;;
     R) RETRY=1 ;;
     s) SEED=$OPTARG ;;
     o) OUT=$OPTARG ;;
-    *) sed -n '2,25p' "$0"; exit 2 ;;
+    *) sed -n '2,27p' "$0"; exit 2 ;;
   esac
 done
 check_protocol
@@ -88,9 +92,10 @@ done_run() { grep -q "^$1,$2,$3,$4,$5," "$CSV"; }
 read -ra builds <<< "$BUILDS"
 fail=0
 
-for bench in ycsb tpcc; do
+for bench in $BENCHES; do
   txns=$YCSB_TXNS
   [[ $bench == tpcc ]] && txns=$TPCC_TXNS
+  [[ $bench == smallbank ]] && txns=$SMALLBANK_TXNS
   for size in $(sizes_for $bench); do
     work=$((txns / size))
     (( RETRY )) && work=$txns
@@ -130,7 +135,7 @@ summary() {
 
 echo
 printf '%-5s %6s %3s  %-6s %10s %10s %10s %8s\n' bench batch thr build median_ms min_ms max_ms speedup
-for bench in ycsb tpcc; do
+for bench in $BENCHES; do
   for size in $(sizes_for $bench); do
     for n in $THREADS; do
       read -r std_med _ _ <<< "$(summary "$bench" "$size" "$n" std)"

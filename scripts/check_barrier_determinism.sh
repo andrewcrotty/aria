@@ -5,7 +5,7 @@
 # batches (--batches; with -R, the same commit target) and the same worker
 # count, the final database must be
 # identical whatever the barrier. This builds Aria three ways (std, smc, nobar:
-# see barrier_common.sh), runs YCSB and TPC-C on each at several thread counts,
+# see barrier_common.sh), runs YCSB and TPC-C (BENCHES) on each at several thread counts,
 # and compares the logged
 # database checksum and commit/abort totals across builds. It also checks that a
 # different seed changes the checksum, so a checksum that ignores the data
@@ -54,7 +54,7 @@ run() {
 
 fail=0
 printf '%-5s %3s  %-7s %10s %10s  %s\n' bench thr build commit abort checksum
-for bench in ycsb tpcc; do
+for bench in $BENCHES; do
   for n in $THREADS; do
     ref=""
     for b in $BUILDS; do

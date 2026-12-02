@@ -82,20 +82,41 @@ git clone --recursive https://github.com/andrewcrotty/aria.git
 On a single node the I/O dispatchers exit at once, so they are no longer pinned: the workers (then the
 manager) are pinned to consecutive CPUs from `--cpu_core_id`.
 
+**SmallBank** (`bench_smallbank`, `benchmark/smallbank/`; every protocol, Pwv included): the
+H-Store / OLTP-Bench SmallBank. Three tables (accounts, savings, checking) keyed by customer id,
+customers spread over the partitions round-robin; balances are integer cents, loaded uniformly from
+$10,000 to $50,000. Transactions and default weights: Amalgamate 15, Balance 15, DepositChecking 15,
+SendPayment 25, TransactSavings 15, WriteCheck 15, with OLTP-Bench's amounts. Two deviations, both
+because the deterministic protocols need read/write sets before reading: customers are named by id,
+not looked up by name, and a SendPayment that would overdraw commits with both balances unchanged
+instead of rolling back. Flags:
+
+- `--accounts=N` customers per partition (default 100000).
+- `--mix=A,B,D,S,T,W` the six weights in the order above.
+- `--cross_ratio=P` chance (out of 100) that Amalgamate / SendPayment's second customer is in another
+  partition (default 0).
+- `--hot_accounts=H --hot_ratio=P` hotspot: P% (default 90) of the customer draws go to the first H
+  customers of the partition; or `--zipf=θ` for Zipfian customers within the partition.
+
+On a single node it logs the sum of all balances after loading and after the run (`total balance:`);
+with only Amalgamate and SendPayment (`--mix=1,0,0,1,0,0`) the two must match.
+
 **Scripts** (run from the repo root; they build `build-det-{std,smc,nobar}`, i.e. `std::barrier`,
 `SmcBarrier` and no barrier, and share `scripts/barrier_common.sh`. Environment: `BUILD_PREFIX`
 replaces `build-det` (e.g. per host on a shared checkout), `RUN_TIMEOUT` kills a hung run (default
 600 s), `ARIA_EXTRA` adds flags to every run, `PROTOCOL` runs another protocol (default Aria; see
-below). `-R` in the scripts below is retry mode: `--retry_aborts`, and the work is a commit target,
-`--commits`.)
+below), `BENCHES` the benchmarks of the first two scripts (default `ycsb tpcc`; add `smallbank`,
+with `SMALLBANK_ACCOUNTS` and `SMALLBANK_HOT` for `--accounts` / `--hot_accounts`). `-R` in the
+scripts below is retry mode: `--retry_aborts`, and the work is a commit target, `--commits`.)
 
 - `scripts/check_barrier_determinism.sh [-t "1 2 4 8"] [-b BATCHES] [-R [-C COMMITS]] [-s SEED] [-o DIR]`:
   runs YCSB and TPC-C on each build at each thread count and fails unless every build logs the same
   checksum and totals, and a different seed changes the checksum.
-- `scripts/compare_barrier_speed.sh [-t "4 12"] [-B "10 100 1000" | -F "0.01 0.1 1"] [-r REPS] [-y TXNS] [-c TXNS] [-R] [-s SEED] [-o DIR]`:
+- `scripts/compare_barrier_speed.sh [-t "4 12"] [-B "10 100 1000" | -F "0.01 0.1 1"] [-r REPS] [-y TXNS] [-c TXNS] [-k TXNS] [-R] [-s SEED] [-o DIR]`:
   times every build on identical work, `REPS` runs per point with the build order rotated, and prints
   median/min/max ms per batch and the speedup over `std::barrier`. `-B` sweeps the batch size, `-F`
-  the same as fractions of each benchmark's default (YCSB 1000, TPC-C 500); `-y`/`-c` fix the
+  the same as fractions of each benchmark's default (YCSB 1000, TPC-C 500, SmallBank 1000);
+  `-y`/`-c`/`-k` (YCSB, TPC-C, SmallBank) fix the
   transactions per run (attempts, or commits with `-R`), and ms/batch divides by the logged batch
   count. It also fails on any checksum mismatch. Every run is written to `DIR/results.csv`; rerunning
   with the same `DIR` skips the runs already there.
@@ -117,7 +138,7 @@ below). `-R` in the scripts below is retry mode: `--retry_aborts`, and the work 
   panel per thread count; speedup over `std::barrier` (or median ms/batch with `--ms`) against the
   batch size, normalized to each benchmark's default (raw with `--absolute`). `--cores` labels each
   panel with the cores used or the share running two hyperthreads.
-- `scripts/repro_checksum.sh [-b ycsb|tpcc] [-t THREADS] [-B SIZE] [-w WORK] [-n RUNS] [-R] [-d TABLE] [-o DIR]`:
+- `scripts/repro_checksum.sh [-b ycsb|tpcc|smallbank] [-t THREADS] [-B SIZE] [-w WORK] [-n RUNS] [-R] [-d TABLE] [-o DIR]`:
   runs one configuration `RUNS` times per build to catch a rare checksum mismatch, records every
   table's checksum per run, and names the tables an outlier differs in (at load and at the end);
   `-d` also keeps the outliers' row dumps of that table.

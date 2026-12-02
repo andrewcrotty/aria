@@ -8,6 +8,7 @@
 #include "core/Executor.h"
 #include "core/Manager.h"
 
+#include "benchmark/smallbank/Workload.h"
 #include "benchmark/tpcc/Workload.h"
 #include "benchmark/ycsb/Workload.h"
 
@@ -54,6 +55,12 @@ template <> class InferType<aria::ycsb::Context> {
 public:
   template <class Transaction>
   using WorkloadType = aria::ycsb::Workload<Transaction>;
+};
+
+template <> class InferType<aria::smallbank::Context> {
+public:
+  template <class Transaction>
+  using WorkloadType = aria::smallbank::Workload<Transaction>;
 };
 
 class WorkerFactory {
