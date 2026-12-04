@@ -106,7 +106,8 @@ with only Amalgamate and SendPayment (`--mix=1,0,0,1,0,0`) the two must match.
 replaces `build-det` (e.g. per host on a shared checkout), `RUN_TIMEOUT` kills a hung run (default
 600 s), `ARIA_EXTRA` adds flags to every run, `PROTOCOL` runs another protocol (default Aria; see
 below), `BENCHES` the benchmarks of the first two scripts (default `ycsb tpcc`; add `smallbank`,
-with `SMALLBANK_ACCOUNTS` and `SMALLBANK_HOT` for `--accounts` / `--hot_accounts`). `-R` in the
+with `SMALLBANK_ACCOUNTS`, `SMALLBANK_HOT` and `SMALLBANK_ZIPF` for `--accounts` /
+`--hot_accounts` / `--zipf`). `-R` in the
 scripts below is retry mode: `--retry_aborts`, and the work is a commit target, `--commits`.)
 
 - `scripts/check_barrier_determinism.sh [-t "1 2 4 8"] [-b BATCHES] [-R [-C COMMITS]] [-s SEED] [-o DIR]`:

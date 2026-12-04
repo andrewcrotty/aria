@@ -25,6 +25,9 @@
 #   SMALLBANK_ACCOUNTS  SmallBank customers per partition (default 100000)
 #   SMALLBANK_HOT SmallBank hotspot: customers per partition that get 90% of
 #                 the accesses (--hot_accounts; default 0, uniform)
+#   SMALLBANK_ZIPF SmallBank skew factor: Zipfian customers within each
+#                 partition (--zipf; unset or 0: uniform). Exclusive with
+#                 SMALLBANK_HOT.
 #   TIMED         seconds: run each benchmark for a fixed time instead of a fixed
 #                 amount of work (no --batches / --commits; WORK is ignored),
 #                 averaging the seconds after WARMUP and before COOLDOWN
@@ -45,6 +48,7 @@ YCSB_KEYS=${YCSB_KEYS:-200000}
 ZIPF=${ZIPF:-}
 SMALLBANK_ACCOUNTS=${SMALLBANK_ACCOUNTS:-100000}
 SMALLBANK_HOT=${SMALLBANK_HOT:-0}
+SMALLBANK_ZIPF=${SMALLBANK_ZIPF:-0}
 TIMED=${TIMED:-0}
 WARMUP=${WARMUP:-3}
 COOLDOWN=${COOLDOWN:-1}
@@ -131,7 +135,8 @@ run_aria() {
     args+=(--keys="$YCSB_KEYS")
     [[ -n $ZIPF ]] && args+=(--zipf="$ZIPF" --global_key_space=True)
   elif [[ $bench == smallbank ]]; then
-    args+=(--accounts="$SMALLBANK_ACCOUNTS" --hot_accounts="$SMALLBANK_HOT")
+    args+=(--accounts="$SMALLBANK_ACCOUNTS" --hot_accounts="$SMALLBANK_HOT"
+           --zipf="$SMALLBANK_ZIPF")
   else
     args+=(--query=mixed)
   fi
