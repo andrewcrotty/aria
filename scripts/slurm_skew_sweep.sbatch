@@ -6,7 +6,7 @@
 # One skew_barrier_speed.sh sweep as a Slurm job, on a whole node.
 #
 #   sbatch -p <partition> -w <node> -o skew-runs/<node>/slurm-%j.out \
-#          --export=ALL,ASMJIT=<asmjit prefix>[,ZIPFS="0 0.5 0.999"][,TXNS=N][,DROP=1][,TIMED=S][,PROTOCOL=P][,LOCK_MANAGERS=L][,OUTDIR=<dir>] \
+#          --export=ALL,ASMJIT=<asmjit prefix>[,BENCH=smallbank][,ZIPFS="0 0.5 0.999"][,TXNS=N][,DROP=1][,TIMED=S][,PROTOCOL=P][,LOCK_MANAGERS=L][,OUTDIR=<dir>] \
 #          scripts/slurm_skew_sweep.sbatch "<threads>" "<batch sizes>" <reps>
 #
 # Submit from the repo root. Builds go to build-det-<host>-* (several machines
@@ -22,7 +22,9 @@
 # seconds, default 3 and 1, are left out of the average) and adds -timed to the
 # default OUTDIR. PROTOCOL=P runs another protocol (skew_barrier_speed.sh -P P;
 # needs DROP=1 unless P is Aria, and TIMED for TwoPL; LOCK_MANAGERS for Calvin / AriaFB,
-# default 1) and adds -<p> (lower case) to the default OUTDIR.
+# default 1) and adds -<p> (lower case) to the default OUTDIR. BENCH=smallbank
+# runs SmallBank instead of YCSB (skew_barrier_speed.sh -b smallbank) and adds
+# -smallbank to the default OUTDIR.
 set -euo pipefail
 
 THREADS=${1:?thread counts, e.g. "8 15"}
@@ -33,11 +35,13 @@ cd "${SLURM_SUBMIT_DIR:-$PWD}"
 host=$(hostname -s)
 export BUILD_PREFIX=build-det-$host
 export RUN_TIMEOUT=${RUN_TIMEOUT:-1800}
-opts=()
+BENCH=${BENCH:-ycsb}
+opts=(-b "$BENCH")
 suffix=
+[[ $BENCH != ycsb ]] && suffix=-$BENCH
 if [[ ${DROP:-0} == 1 ]]; then
   opts+=(-D)
-  suffix=-drop
+  suffix=$suffix-drop
 fi
 if [[ ${TIMED:-0} != 0 ]]; then
   opts+=(-T "$TIMED")
@@ -54,7 +58,7 @@ OUTDIR=${OUTDIR:-skew-runs/$host$suffix}
 [[ -n ${TXNS:-} ]] && opts+=(-y "$TXNS")
 
 echo "== $(date) job ${SLURM_JOB_ID:-local} on $host: threads [$THREADS] sizes [$SIZES] reps $REPS zipfs [${ZIPFS:-default}]"
-echo "== ASMJIT=${ASMJIT:-unset} BUILD_PREFIX=$BUILD_PREFIX RUN_TIMEOUT=$RUN_TIMEOUT OUTDIR=$OUTDIR TXNS=${TXNS:-default} DROP=${DROP:-0} TIMED=${TIMED:-0} WARMUP=${WARMUP:-3} COOLDOWN=${COOLDOWN:-1} PROTOCOL=$PROTOCOL LOCK_MANAGERS=${LOCK_MANAGERS:-1}"
+echo "== BENCH=$BENCH ASMJIT=${ASMJIT:-unset} BUILD_PREFIX=$BUILD_PREFIX RUN_TIMEOUT=$RUN_TIMEOUT OUTDIR=$OUTDIR TXNS=${TXNS:-default} DROP=${DROP:-0} TIMED=${TIMED:-0} WARMUP=${WARMUP:-3} COOLDOWN=${COOLDOWN:-1} PROTOCOL=$PROTOCOL LOCK_MANAGERS=${LOCK_MANAGERS:-1}"
 mkdir -p "$OUTDIR"
 scripts/skew_barrier_speed.sh -t "$THREADS" -B "$SIZES" -r "$REPS" "${opts[@]}" -o "$OUTDIR"
 echo "== $(date) done"

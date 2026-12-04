@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Times each barrier build of Aria (std, smc, nobar: see barrier_common.sh) on
-# YCSB across skew factors, as in the paper's skew figure (Fig. 11).
+# YCSB (or SmallBank, -b) across skew factors, as in the paper's skew figure
+# (Fig. 11).
 #
 # The workload is the paper's: Zipfian keys drawn over the whole table
 # (--global_key_space, ranks not scrambled: key = rank, partition = key %
@@ -26,28 +27,35 @@
 # barrier builds apply to every batch protocol; protocols other than Aria need
 # -D (retry mode is Aria only), and TwoPL (no batches) needs -T.
 #
-# Usage: scripts/skew_barrier_speed.sh [-P PROTOCOL] [-t "8 15"] [-B "10 100 1000"]
-#                                      [-z "0 0.1 ... 0.9 0.999"] [-k KEYS]
-#                                      [-r REPS] [-y TXNS | -T SECONDS] [-D]
+# -b smallbank runs SmallBank instead of YCSB: the skew factor draws customers
+# Zipfian within each partition (--zipf; 0 is uniform), -k is customers per
+# partition (default 100000), and the rest is as above (SMALLBANK_HOT must stay
+# unset).
+#
+# Usage: scripts/skew_barrier_speed.sh [-b ycsb|smallbank] [-P PROTOCOL] [-t "8 15"]
+#                                      [-B "10 100 1000"] [-z "0 0.1 ... 0.9 0.999"]
+#                                      [-k KEYS] [-r REPS] [-y TXNS | -T SECONDS] [-D]
 #                                      [-s SEED] [-o OUTDIR]
 # Run from the repo root (inside barrier_bench's dev shell for the dependencies).
 # Every run goes to OUTDIR/results.csv. Rerunning with the same OUTDIR resumes:
-# runs already in results.csv are skipped (so use the same -k/-y/-T/-s).
+# runs already in results.csv are skipped (so use the same -b/-k/-y/-T/-s).
 set -euo pipefail
 source "$(dirname "$0")/barrier_common.sh"
 
 THREADS="8 15"
 SIZES="10 100 1000"
 ZIPFS="0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 0.999"
-KEYS=40000
+BENCH=ycsb
+KEYS=
 REPS=5
 TXNS=1000000
 RETRY=1
 SEED=42
 OUT=skew-runs
 
-while getopts "P:t:B:z:k:r:y:T:Ds:o:" opt; do
+while getopts "b:P:t:B:z:k:r:y:T:Ds:o:" opt; do
   case $opt in
+    b) BENCH=$OPTARG ;;
     P) PROTOCOL=$OPTARG ;;
     t) THREADS=$OPTARG ;;
     B) SIZES=$OPTARG ;;
@@ -59,13 +67,23 @@ while getopts "P:t:B:z:k:r:y:T:Ds:o:" opt; do
     D) RETRY=0 ;;
     s) SEED=$OPTARG ;;
     o) OUT=$OPTARG ;;
-    *) sed -n '2,35p' "$0"; exit 2 ;;
+    *) sed -n '2,41p' "$0"; exit 2 ;;
   esac
 done
-YCSB_KEYS=$KEYS
+case $BENCH in
+  ycsb) YCSB_KEYS=${KEYS:-40000} ;;
+  smallbank)
+    SMALLBANK_ACCOUNTS=${KEYS:-100000}
+    if (( SMALLBANK_HOT )); then
+      echo "FAIL: SMALLBANK_HOT and skew factors are exclusive"
+      exit 2
+    fi
+    ;;
+  *) echo "FAIL: unknown benchmark '$BENCH' (ycsb smallbank)"; exit 2 ;;
+esac
 check_protocol
-logpre=ycsb
-[[ $PROTOCOL != Aria ]] && logpre=${PROTOCOL,,}_ycsb
+logpre=$BENCH
+[[ $PROTOCOL != Aria ]] && logpre=${PROTOCOL,,}_$BENCH
 
 mkdir -p "$OUT"
 build_all "$OUT"
@@ -97,7 +115,8 @@ for ZIPF in $ZIPFS; do
           b=${builds[(k + rep) % ${#builds[@]}]}
           done_run "$ZIPF" "$size" "$n" "$b" "$rep" && continue
           log="$OUT/${logpre}_z${ZIPF}_B${size}_${b}_t${n}_r${rep}.log"
-          if ! run_aria "$b" ycsb "$n" "$SEED" "$work" "$log" "$size"; then
+          SMALLBANK_ZIPF=$ZIPF
+          if ! run_aria "$b" "$BENCH" "$n" "$SEED" "$work" "$log" "$size"; then
             echo "run failed: $log"
             fail=1
             continue
